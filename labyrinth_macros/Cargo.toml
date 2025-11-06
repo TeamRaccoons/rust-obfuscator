@@ -11,6 +11,10 @@ repository = "https://github.com/dronavallipranav/rust-obfuscator/tree/main/laby
 [lib]
 proc-macro = true
 
+[features]
+default = []
+flow-stmt-global-rng-with-seed = []
+
 [dependencies]
 syn = { version = "2.0", features = ["full", "visit-mut"] }
 quote = "1.0"

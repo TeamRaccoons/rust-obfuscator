@@ -4,10 +4,23 @@
 //! to enhance the security of Rust code by obfuscating strings and control flows.
 use proc_macro::TokenStream;
 use quote::quote;
-use syn::*;
-use std::env;
-use rand::Rng;
+use rand::rngs::StdRng;
 use rand::seq::SliceRandom;
+use rand::{Rng, SeedableRng};
+use std::env;
+use std::sync::{Mutex, OnceLock};
+use syn::*;
+
+static RNG: OnceLock<Mutex<StdRng>> = OnceLock::new();
+
+fn global_rng() -> &'static Mutex<StdRng> {
+    RNG.get_or_init(|| {
+        let flow_stmt_seed = std::env::var("CRYPTIFY_FLOW_STMT_SEED").unwrap();
+        let seed = flow_stmt_seed.parse().unwrap();
+        let rng = StdRng::seed_from_u64(seed);
+        Mutex::new(rng)
+    })
+}
 
 /// A procedural macro that adds a compile-time randomly generated loop and variables.
 ///
@@ -16,6 +29,9 @@ use rand::seq::SliceRandom;
 ///
 #[proc_macro]
 pub fn flow_stmt(_: TokenStream) -> TokenStream {
+    #[cfg(feature = "flow-stmt-global-rng-with-seed")]
+    let mut rng = global_rng().lock().expect("RNG mutex poisoned");
+    #[cfg(not(feature = "flow-stmt-global-rng-with-seed"))]
     let mut rng = rand::thread_rng();
 
     let initial_value = rng.gen_range(1..=10);
@@ -25,7 +41,7 @@ pub fn flow_stmt(_: TokenStream) -> TokenStream {
     let mut statements = vec![
         quote! { let mut _dummy_counter = #initial_value; },
         quote! { let _dummy_increment = #increment_value; },
-        quote! { let _dummy_upper_bound = 100; }
+        quote! { let _dummy_upper_bound = 100; },
     ];
 
     //add random dummy variable occasionally
@@ -35,10 +51,12 @@ pub fn flow_stmt(_: TokenStream) -> TokenStream {
     }
 
     //randomize the order of variable assignments
+    #[cfg(feature = "flow-stmt-global-rng-with-seed")]
+    statements.shuffle(&mut *rng);
+    #[cfg(not(feature = "flow-stmt-global-rng-with-seed"))]
     statements.shuffle(&mut rng);
 
-    let loop_block =
-        quote! {
+    let loop_block = quote! {
         loop {
             if _dummy_counter > _dummy_upper_bound {
                 break;
@@ -50,8 +68,7 @@ pub fn flow_stmt(_: TokenStream) -> TokenStream {
         }
     };
 
-    let generated_loop =
-        quote! {
+    let generated_loop = quote! {
         {
             let _is_dummy_145 = true;
             #(#statements)*
@@ -87,7 +104,7 @@ fn xor_cipher(input: &str, key: &str) -> String {
     input
         .chars()
         .zip(key.chars().cycle())
-        .map(|(input_char, key_char)| { ((input_char as u8) ^ (key_char as u8)) as char })
+        .map(|(input_char, key_char)| ((input_char as u8) ^ (key_char as u8)) as char)
         .collect()
 }
 
